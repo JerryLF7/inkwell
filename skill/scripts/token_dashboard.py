@@ -300,7 +300,7 @@ def push_to_device(png_bytes: bytes, page_id: int = PAGE_DAILY) -> dict:
     )
 
 
-def record_daily_log(rows: list[dict], date_key: str):
+def record_daily_log(rows: list[dict], date_key: str, verbose: bool = True):
     """Append today's aggregated stats to token_history.json."""
     total_all = sum((r["input_tok"] or 0) + (r["output_tok"] or 0) for r in rows)
     total_in = sum(r["input_tok"] or 0 for r in rows)
@@ -333,7 +333,8 @@ def record_daily_log(rows: list[dict], date_key: str):
     }
 
     LOG_PATH.write_text(json.dumps(history, indent=2, ensure_ascii=False))
-    print(f"History logged: {LOG_PATH}")
+    if verbose:
+        print(f"History logged: {LOG_PATH}")
 
 
 def load_history() -> dict:
@@ -344,6 +345,56 @@ def load_history() -> dict:
         return json.loads(LOG_PATH.read_text())
     except (json.JSONDecodeError, OSError):
         return {}
+
+
+def refresh_week_history(end_date: datetime) -> list[str]:
+    """Re-derive every day of the current week from live data and rewrite history.
+
+    The daily cron only records the day that is current when it flushes, so any
+    session that starts after the last flush of a day is missing from history
+    forever. --weekly aggregates straight out of history, so it would push a
+    stale weekly total. Re-querying each day in the window repairs that.
+
+    A day is only overwritten when the live total is >= the recorded one: live
+    data is a superset of what the daily cron saw, and this guards against
+    clobbering good history if older session logs have been rotated away.
+
+    Writes history only -- it never pushes to the display.
+    """
+    monday = end_date - timedelta(days=end_date.weekday())
+    history = load_history()
+    refreshed: list[str] = []
+
+    for i in range((end_date - monday).days + 1):
+        day = monday + timedelta(days=i)
+        date_key = day.strftime("%Y-%m-%d")
+        rows = merge_rows(query_daily_stats(day), query_claude_code_stats(day))
+        live_total = sum((r["input_tok"] or 0) + (r["output_tok"] or 0) for r in rows)
+        recorded = history.get(date_key, {}).get("total_tokens", 0)
+
+        if live_total < recorded:
+            refreshed.append(f"{date_key} (kept history {recorded:,} > live {live_total:,})")
+            continue
+
+        record_daily_log(rows, date_key, verbose=False)
+        history[date_key] = {
+            "total_tokens": live_total,
+            "input_tokens": sum(r["input_tok"] or 0 for r in rows),
+            "output_tokens": sum(r["output_tok"] or 0 for r in rows),
+            "cache_read_tokens": sum(r["cache_read"] or 0 for r in rows),
+            "sessions": sum(r["sessions"] for r in rows),
+            "models": {
+                (r["model"] or "(unknown)"): {
+                    "input": r["input_tok"] or 0,
+                    "output": r["output_tok"] or 0,
+                    "sessions": r["sessions"],
+                }
+                for r in rows
+            },
+        }
+        refreshed.append(f"{date_key} ({live_total:,})")
+
+    return refreshed
 
 
 def aggregate_weekly(history: dict, end_date: datetime) -> tuple[list[dict], str, str]:
@@ -476,6 +527,10 @@ def main():
 
     # --- Weekly mode ---
     if len(sys.argv) > 1 and sys.argv[1] == "--weekly":
+        if "--no-refresh" not in sys.argv:
+            refreshed = refresh_week_history(target_date)
+            print("Refreshed history from live data: " + "; ".join(refreshed))
+
         history = load_history()
         rows, start_str, end_str = aggregate_weekly(history, target_date)
 
