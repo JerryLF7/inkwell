@@ -69,6 +69,7 @@ inkwell display text 20:6E:F1:B5:9E:0C "Hello" --page 1
 | Client API (devices, todos, display) | `references/api.md` |
 | Setup guide (install, fonts, verify) | `references/setup.md` |
 | Token Dashboard (daily + weekly) | `scripts/token_dashboard.py` |
+| Token dashboard run history | `references/run-log.md` |
 
 ## Built-in Dashboards
 
@@ -95,7 +96,7 @@ Queries Hermes `state.db` (`sessions` table) for daily LLM token usage and rende
 - **History log**: `~/.hermes/token_history.json` — daily aggregated stats written on every run. Weekly mode reads this file (not state.db) to aggregate last 7 days.
 - **Cron**: 
   - Daily: hourly via `cronjob` (job_id: `07ec9810f6b1`), pushes to e-ink **page 1**
-  - Weekly: Mondays 09:00 via `cronjob` (job_id: `5e5221cc36b1`), pushes to e-ink **page 2**
+  - Weekly: hourly via `cronjob` (job_id: `5e5221cc36b1`), pushes to e-ink **page 2**
 - **Fonts**: NotoSansCJK (labels) + LiberationMono (numbers), no emoji (1-bit clean)
 - **Push time**: header includes the render/push time in 24-hour `HH:MM` format (e.g. `04/28 20:55`). Keep this compact so it fits the 400px width.
 - **Testing**: `pytest` may not be on PATH; run tests with Hermes venv: `/home/jerry/.hermes/hermes-agent/venv/bin/python -m pytest -q skill/scripts/tests/` from the inkwell project directory.
