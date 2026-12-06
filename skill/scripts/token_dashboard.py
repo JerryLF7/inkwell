@@ -347,13 +347,32 @@ def load_history() -> dict:
         return {}
 
 
+def _refresh_days(end_date: datetime) -> list[datetime]:
+    """
+    Days to re-derive from live state.db: last Sunday through end_date.
+
+    The daily cron only re-records the current day, so the final day of the
+    previous week stops being refreshed the moment the week rolls over. Any
+    session that started late that evening and kept accruing tokens stays
+    permanently understated in history, which makes the closed week total
+    wrong. Re-deriving it on every weekly run closes that gap.
+    """
+    monday = end_date - timedelta(days=end_date.weekday())
+    start = monday - timedelta(days=1)
+    return [start + timedelta(days=i) for i in range((end_date - start).days + 1)]
+
+
 def refresh_week_history(end_date: datetime) -> list[str]:
-    """Re-derive every day of the current week from live data and rewrite history.
+    """Re-derive every day of the refresh window from live data and rewrite history.
 
     The daily cron only records the day that is current when it flushes, so any
     session that starts after the last flush of a day is missing from history
     forever. --weekly aggregates straight out of history, so it would push a
     stale weekly total. Re-querying each day in the window repairs that.
+
+    The window spans last Sunday through end_date (see _refresh_days), so the
+    final day of the previous week is repaired too instead of being frozen
+    the moment the week rolls over.
 
     A day is only overwritten when the live total is >= the recorded one: live
     data is a superset of what the daily cron saw, and this guards against
@@ -361,12 +380,10 @@ def refresh_week_history(end_date: datetime) -> list[str]:
 
     Writes history only -- it never pushes to the display.
     """
-    monday = end_date - timedelta(days=end_date.weekday())
     history = load_history()
     refreshed: list[str] = []
 
-    for i in range((end_date - monday).days + 1):
-        day = monday + timedelta(days=i)
+    for day in _refresh_days(end_date):
         date_key = day.strftime("%Y-%m-%d")
         rows = merge_rows(query_daily_stats(day), query_claude_code_stats(day))
         live_total = sum((r["input_tok"] or 0) + (r["output_tok"] or 0) for r in rows)
