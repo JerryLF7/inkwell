@@ -69,6 +69,7 @@ inkwell display text 20:6E:F1:B5:9E:0C "Hello" --page 1
 | Client API (devices, todos, display) | `references/api.md` |
 | Setup guide (install, fonts, verify) | `references/setup.md` |
 | Token Dashboard (daily + weekly) | `scripts/token_dashboard.py` |
+| Token dashboard run history | `references/run-log.md` |
 
 ## Built-in Dashboards
 
@@ -95,9 +96,11 @@ Queries Hermes `state.db` (`sessions` table) for daily LLM token usage and rende
 - **History log**: `~/.hermes/token_history.json` — daily aggregated stats written on every run. Weekly mode reads this file (not state.db) to aggregate last 7 days.
 - **Cron**: 
   - Daily: hourly via `cronjob` (job_id: `07ec9810f6b1`), pushes to e-ink **page 1**
-  - Weekly: Mondays 09:00 via `cronjob` (job_id: `5e5221cc36b1`), pushes to e-ink **page 2**
+  - Weekly: hourly via `cronjob` (job_id: `5e5221cc36b1`), pushes to e-ink **page 2**
 - **Fonts**: NotoSansCJK (labels) + LiberationMono (numbers), no emoji (1-bit clean)
 - **Push time**: header includes the render/push time in 24-hour `HH:MM` format (e.g. `04/28 20:55`). Keep this compact so it fits the 400px width.
 - **Testing**: `pytest` may not be on PATH; run tests with Hermes venv: `/home/jerry/.hermes/hermes-agent/venv/bin/python -m pytest -q skill/scripts/tests/` from the inkwell project directory.
 - **Pitfall — NULL model**: sessions rows with `model IS NULL` can sneak in despite `COALESCE` on token columns (SQL `GROUP BY` includes NULL as a group). The rendering code guards with `(r["model"] or "(unknown)")` and `(r["input_tok"] or 0)` throughout.
 - **Pitfall — weekly data gaps**: `aggregate_weekly()` only sums days present in `token_history.json`. If a day is missing (e.g. cron was down), the weekly total is understated. No interpolation is performed.
+- **Pitfall - weekly drift**: weekly mode calls `refresh_week_history()` first, re-deriving every day of the window from live `state.db` so page 2 never lags page 1. It writes history only, never pushes page 1. Pass `--no-refresh` to skip. If live totals are *lower* than recorded history (older session logs rotated away), the recorded value is kept.
+- **Pitfall - cron phase race**: daily (page 1) and weekly (page 2) both run every 60m on independent timers. If weekly runs first, page 2 would lag until the next daily run; `refresh_week_history()` closes that gap. Verify after pushing by recomputing `aggregate_weekly(history, end_date)` from `~/.hermes/token_history.json` and confirming it matches the pushed totals exactly.
