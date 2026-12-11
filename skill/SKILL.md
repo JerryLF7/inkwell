@@ -69,7 +69,13 @@ inkwell display text 20:6E:F1:B5:9E:0C "Hello" --page 1
 | Client API (devices, todos, display) | `references/api.md` |
 | Setup guide (install, fonts, verify) | `references/setup.md` |
 | Token Dashboard (daily + weekly) | `scripts/token_dashboard.py` |
-| Token dashboard run history | `references/run-log.md` |
+| Token dashboard run history | `references/run-log.md` (local-only, gitignored — never commit it) |
+
+> **This skill dir is a symlink into the `~/Coding/inkwell` git repo.** Appending to
+> `references/run-log.md` therefore dirties a repo file. It is gitignored on purpose: the
+> hourly token-dashboard cron logs a run every time, and tracking that log produced one
+> pure-log commit + push per cron run. Log the run, then stop — never commit/push a
+> log-only change from an automated run.
 
 ## Built-in Dashboards
 
