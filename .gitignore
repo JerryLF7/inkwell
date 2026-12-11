@@ -3,3 +3,8 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+
+# Per-run measurement logs are local-only: the hourly cron appends one entry per
+# run, and tracking it produced one pure-log commit + push per cron run.
+skill/references/run-log*.md
+
