@@ -70,12 +70,23 @@ inkwell display text 20:6E:F1:B5:9E:0C "Hello" --page 1
 | Setup guide (install, fonts, verify) | `references/setup.md` |
 | Token Dashboard (daily + weekly) | `scripts/token_dashboard.py` |
 | Token dashboard run history | `references/run-log.md` (local-only, gitignored — never commit it) |
+| Run-learned pitfalls journal | `references/pitfalls.md` (local-only, gitignored — never commit it) |
 
-> **This skill dir is a symlink into the `~/Coding/inkwell` git repo.** Appending to
-> `references/run-log.md` therefore dirties a repo file. It is gitignored on purpose: the
-> hourly token-dashboard cron logs a run every time, and tracking that log produced one
-> pure-log commit + push per cron run. Log the run, then stop — never commit/push a
-> log-only change from an automated run.
+> **This skill dir is a symlink into the `~/Coding/inkwell` git repo**, so anything written
+> here dirties a repo file. Only `references/run-log*.md` and `references/pitfalls*.md` are
+> gitignored, on purpose:
+>
+> - `run-log*.md` — the hourly token-dashboard cron logs a run every time; tracking it
+>   produced one pure-log commit + push per cron run.
+> - `pitfalls*.md` — the same cron runs also appended learned "Pitfall …" notes to THIS
+>   file, which stayed tracked and produced the same per-run `docs(inkwell): note that …`
+>   commit + push. The journal moved there; `SKILL.md` keeps only stable documentation.
+>
+> **Automated (cron) runs NEVER edit tracked files in this repo and NEVER `git commit` /
+> `git push`.** Append lessons to `references/pitfalls.md` (or the local cron skill
+> `~/.hermes/skills/token-dashboard-cron/SKILL.md`), log the run in
+> `references/run-log.md`, then stop. Commits happen only for real code/doc changes
+> requested by Jerry.
 
 ## Built-in Dashboards
 
@@ -106,3 +117,5 @@ Queries Hermes `state.db` (`sessions` table) for daily LLM token usage and rende
 - **Fonts**: NotoSansCJK (labels) + LiberationMono (numbers), no emoji (1-bit clean)
 - **Push time**: header includes the render/push time in 24-hour `HH:MM` format (e.g. `04/28 20:55`). Keep this compact so it fits the 400px width.
 - **Testing**: `pytest` may not be on PATH; run tests with Hermes venv: `/home/jerry/.hermes/hermes-agent/venv/bin/python -m pytest -q skill/scripts/tests/` from the inkwell project directory.
+
+- **Run-learned pitfalls journal**: `references/pitfalls.md` — **local-only, gitignored**. Automated (cron) runs append lessons there and NEVER edit tracked files or git commit/push this repo.

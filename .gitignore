@@ -8,3 +8,6 @@ venv/
 # run, and tracking it produced one pure-log commit + push per cron run.
 skill/references/run-log*.md
 
+# Run-learned "Pitfall …" journal: same story as run-log.md — the hourly cron appended
+# these to the tracked skill/SKILL.md and produced one docs(inkwell) commit + push per run.
+skill/references/pitfalls*.md
