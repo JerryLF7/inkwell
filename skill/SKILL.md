@@ -95,25 +95,29 @@ inkwell display text 20:6E:F1:B5:9E:0C "Hello" --page 1
 Queries Hermes `state.db` (`sessions` table) for daily LLM token usage and renders a bar-chart dashboard on page 1. Also supports weekly aggregation on page 2.
 
 ```bash
-# Push today's stats (page 1)
+# Push BOTH pages from one snapshot (default; this is what cron does)
 ./scripts/token_dashboard.py
 
-# Push yesterday's stats (page 1)
-./scripts/token_dashboard.py --yesterday
-
-# Push weekly summary (page 2)
+# Single page only
+./scripts/token_dashboard.py --daily
 ./scripts/token_dashboard.py --weekly
 
-# Preview without pushing
+# Push yesterday's stats
+./scripts/token_dashboard.py --yesterday
+
+# Preview without pushing (still writes history)
 ./scripts/token_dashboard.py --dry-run
 ./scripts/token_dashboard.py --weekly --dry-run
+
+# Silent on success (cron no_agent mode; failures still exit non-zero + stderr)
+./scripts/token_dashboard.py --quiet
 ```
 
+- **Exit codes**: `0` ok · `1` a push returned `code != 0` · `2` self-check failed (page 1 total != `history[today].total_tokens`)
+- **Ordering**: refresh history from live `state.db` → daily query + record + push page 1 → weekly aggregate from that same history + push page 2 → self-check. Both pages therefore read one snapshot; there is no cross-page residual to reconcile.
 - **Data source**: `~/.hermes/state.db` → `sessions` table (`input_tokens`, `output_tokens`, `cache_read_tokens`, `started_at`, `model`)
-- **History log**: `~/.hermes/token_history.json` — daily aggregated stats written on every run. Weekly mode reads this file (not state.db) to aggregate last 7 days.
-- **Cron**: 
-  - Daily: hourly via `cronjob` (job_id: `07ec9810f6b1`), pushes to e-ink **page 1**
-  - Weekly: hourly via `cronjob` (job_id: `5e5221cc36b1`), pushes to e-ink **page 2**
+- **History log**: `~/.hermes/token_history.json` — daily aggregated stats written on every run. Weekly mode reads this file (not state.db) to aggregate the week.
+- **Cron**: ONE hourly `no_agent` script job (job_id: `38e4548179d6`, script `~/.hermes/scripts/token_dashboard_push.py` → this script with `--quiet`). Zero LLM tokens; delivers nothing on success, alerts on non-zero exit. Never split it back into two page-per-job crons — they drift in phase and each pushes a different snapshot.
 - **Fonts**: NotoSansCJK (labels) + LiberationMono (numbers), no emoji (1-bit clean)
 - **Push time**: header includes the render/push time in 24-hour `HH:MM` format (e.g. `04/28 20:55`). Keep this compact so it fits the 400px width.
 - **Testing**: `pytest` may not be on PATH; run tests with Hermes venv: `/home/jerry/.hermes/hermes-agent/venv/bin/python -m pytest -q skill/scripts/tests/` from the inkwell project directory.

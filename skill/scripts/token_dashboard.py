@@ -537,50 +537,17 @@ def render_weekly_dashboard(rows: list[dict], start_str: str, end_str: str) -> b
     return buf.getvalue()
 
 
-def main():
-    target_date = datetime.now()
-    if len(sys.argv) > 1 and sys.argv[1] == "--yesterday":
-        target_date = datetime.now() - timedelta(days=1)
-
-    # --- Weekly mode ---
-    if len(sys.argv) > 1 and sys.argv[1] == "--weekly":
-        if "--no-refresh" not in sys.argv:
-            refreshed = refresh_week_history(target_date)
-            print("Refreshed history from live data: " + "; ".join(refreshed))
-
-        history = load_history()
-        rows, start_str, end_str = aggregate_weekly(history, target_date)
-
-        print(f"Weekly: {start_str} ~ {end_str}, models: {len(rows)}, sessions: {sum(r['sessions'] for r in rows)}")
-        for r in rows:
-            in_tok = r["input_tok"] or 0
-            out_tok = r["output_tok"] or 0
-            total = in_tok + out_tok
-            print(f"  {(r['model'] or '(unknown)'):25} in={in_tok:>10,} out={out_tok:>8,} total={total:>10,}")
-
-        png = render_weekly_dashboard(rows, start_str, end_str)
-
-        if "--dry-run" in sys.argv:
-            out_path = Path.home() / ".hermes" / "token_weekly_preview.png"
-            with open(out_path, "wb") as f:
-                f.write(png)
-            print(f"Weekly preview saved to {out_path}")
-            return
-
-        result = push_to_device(png, page_id=PAGE_WEEKLY)
-        print(f"Push result: {result}")
-        if result.get("code") != 0:
-            print(f"ERROR: {result}", file=sys.stderr)
-            sys.exit(1)
-        return
-
-    # --- Daily mode (default) ---
+def run_daily(target_date: datetime, dry_run: bool = False) -> dict:
+    """Query today, write history, render and push page 1. Returns the pushed row totals."""
     now = datetime.now()
     date_str = target_date.strftime("%m/%d")
     header_time = format_push_time(now)
     hermes_rows = query_daily_stats(target_date)
     cc_rows = query_claude_code_stats(target_date)
     rows = merge_rows(hermes_rows, cc_rows)
+
+    in_all = sum(r["input_tok"] or 0 for r in rows)
+    out_all = sum(r["output_tok"] or 0 for r in rows)
 
     print(f"Date: {date_str}, pushed: {header_time}, models: {len(rows)}, sessions: {sum(r['sessions'] for r in rows)}")
     print(f"  Hermes: {len(hermes_rows)} models, Claude Code: {len(cc_rows)} models")
@@ -596,18 +563,115 @@ def main():
 
     png = render_dashboard(rows, f"{date_str} {header_time}")
 
-    if "--dry-run" in sys.argv:
+    if dry_run:
         out_path = Path.home() / ".hermes" / "token_dashboard_preview.png"
         with open(out_path, "wb") as f:
             f.write(png)
         print(f"Preview saved to {out_path}")
+    else:
+        result = push_to_device(png, page_id=PAGE_DAILY)
+        print(f"Push result: {result}")
+        if result.get("code") != 0:
+            print(f"ERROR page1: {result}", file=sys.stderr)
+            sys.exit(1)
+
+    return {
+        "date_key": date_key,
+        "models": len(rows),
+        "sessions": sum(r["sessions"] for r in rows),
+        "total": in_all + out_all,
+        "input": in_all,
+        "output": out_all,
+    }
+
+
+def run_weekly(target_date: datetime, dry_run: bool = False, refresh: bool = True) -> dict:
+    """Optionally refresh history, aggregate the week, render and push page 2."""
+    if refresh:
+        refreshed = refresh_week_history(target_date)
+        print("Refreshed history from live data: " + "; ".join(refreshed))
+
+    history = load_history()
+    rows, start_str, end_str = aggregate_weekly(history, target_date)
+    week_total = sum((r["input_tok"] or 0) + (r["output_tok"] or 0) for r in rows)
+
+    print(f"Weekly: {start_str} ~ {end_str}, models: {len(rows)}, sessions: {sum(r['sessions'] for r in rows)}")
+    for r in rows:
+        in_tok = r["input_tok"] or 0
+        out_tok = r["output_tok"] or 0
+        total = in_tok + out_tok
+        print(f"  {(r['model'] or '(unknown)'):25} in={in_tok:>10,} out={out_tok:>8,} total={total:>10,}")
+
+    png = render_weekly_dashboard(rows, start_str, end_str)
+
+    if dry_run:
+        out_path = Path.home() / ".hermes" / "token_weekly_preview.png"
+        with open(out_path, "wb") as f:
+            f.write(png)
+        print(f"Weekly preview saved to {out_path}")
+    else:
+        result = push_to_device(png, page_id=PAGE_WEEKLY)
+        print(f"Push result: {result}")
+        if result.get("code") != 0:
+            print(f"ERROR page2: {result}", file=sys.stderr)
+            sys.exit(1)
+
+    return {"start": start_str, "end": end_str, "total": week_total}
+
+
+def run_both(target_date: datetime, dry_run: bool = False) -> None:
+    """Push page 1 AND page 2 from ONE snapshot in ONE process.
+
+    Ordering matters:
+      1. refresh_week_history() re-derives every day of the window (incl. today).
+      2. run_daily() re-queries today and writes THAT snapshot into history,
+         then pushes page 1 from it.
+      3. run_weekly(refresh=False) aggregates straight out of history, so
+         today's contribution on page 2 is exactly the number page 1 shows --
+         no cross-page residual, no sibling race, no second push.
+    """
+    refreshed = refresh_week_history(target_date)
+    print("Refreshed history from live data: " + "; ".join(refreshed))
+
+    day = run_daily(target_date, dry_run=dry_run)
+    week = run_weekly(target_date, dry_run=dry_run, refresh=False)
+
+    # Cheap self-check: page 1's number must be what page 2 counted for today.
+    hist = load_history()
+    today_hist = hist.get(day["date_key"], {}).get("total_tokens", 0)
+
+    print("--- self-check ---")
+    print(f"today (page1): {day['total']:,}  history[today].total_tokens: {today_hist:,}")
+    print(f"week (page2): {week['total']:,}  window: {week['start']} ~ {week['end']}")
+
+    ok = day["total"] == today_hist
+    if not ok:
+        print(f"SELF-CHECK FAIL: page1 {day['total']:,} != history[today] {today_hist:,}", file=sys.stderr)
+        sys.exit(2)
+    print("SELF-CHECK OK")
+
+
+def main():
+    target_date = datetime.now()
+    if "--yesterday" in sys.argv:
+        target_date = datetime.now() - timedelta(days=1)
+    dry_run = "--dry-run" in sys.argv
+
+    # --quiet: stay silent on success (cron no_agent mode delivers stdout verbatim,
+    # so silence == no notification; failures still exit non-zero and print to stderr).
+    if "--quiet" in sys.argv:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+
+    # Default (no mode flag) = --both, so the cron job needs no arguments.
+    if "--weekly" in sys.argv:
+        run_weekly(target_date, dry_run=dry_run, refresh="--no-refresh" not in sys.argv)
         return
 
-    result = push_to_device(png, page_id=PAGE_DAILY)
-    print(f"Push result: {result}")
-    if result.get("code") != 0:
-        print(f"ERROR: {result}", file=sys.stderr)
-        sys.exit(1)
+    if "--daily" in sys.argv:
+        run_daily(target_date, dry_run=dry_run)
+        return
+
+    run_both(target_date, dry_run=dry_run)
 
 
 if __name__ == "__main__":
